@@ -23,6 +23,7 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
     var fieldNames: [String: String]? = nil
     var responseFormat: String? = nil
     var encryptedSearch: Bool? = nil
+    var requestToken: String? = nil
 
     static let host = "http://comci.net:4082"
     var protocolConfig: ComciProtocolConfig? = nil
@@ -34,13 +35,18 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
         let name = encryptedSearch == true ? "search" : "legacySearch"
         guard let request = config.requests[name],
               let token = try? request.token(variables: variables(query: query)) else { return nil }
-        return URL(string: "\(config.baseURL)/\(route)?\(token)")
+        return apiURL(token: token)
     }
 
     func timetableURL(schoolCode: Int, week: Int = 1) -> URL? {
         guard let request = config.requests["timetable"],
               let token = try? request.token(variables: variables(school: schoolCode, week: week)) else { return nil }
-        return URL(string: "\(config.baseURL)/\(route)?\(token)")
+        return apiURL(token: token)
+    }
+
+    private func apiURL(token: String) -> URL? {
+        let prefix = config.discovery.enabled ? config.discovery.path : ""
+        return URL(string: "\(config.baseURL)\(prefix)/\(route)?\(token)")
     }
 
     private func variables(query: String = "", school: Int = 0, week: Int = 1) -> [String: String] {
@@ -56,9 +62,8 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
         request.timeoutInterval = 10
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw ComciError.malformedResponse
-        }
+        guard let http = response as? HTTPURLResponse else { throw ComciError.malformedResponse }
+        guard (200..<300).contains(http.statusCode) else { throw ComciError.httpStatus(http.statusCode) }
         let encoding: String.Encoding = config.discovery.encoding == "eucKR" ? .eucKR : .utf8
         let html = String(data: data, encoding: encoding) ?? String(decoding: data, as: UTF8.self)
 
@@ -111,6 +116,8 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
             for pattern in rules.patterns[name] ?? [] {
                 if let value = source.firstMatch(pattern) { return value }
             }
+            if let pattern = rules.fallbackPatterns?[name], let value = source.firstMatch(pattern) { return value }
+            if name == "format", source.contains("_3548") { return "3548" }
             return nil
         }
         guard let route = extract("route"), let searchPrefix = extract("searchPrefix"),
@@ -119,16 +126,20 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
         let format = extract("format")
         if format != nil, key == nil { throw ComciError.malformedResponse }
         let searchIsEncrypted = source.range(of: rules.encodedSearchPattern, options: .regularExpression) != nil
+            || source.contains("encodeURIComponent(sc)")
+        let requestToken = rules.requestTokenPattern.flatMap { source.firstMatch($0) }
         let patterns = rules.fieldPatterns
         var fields = config.endpoint.fieldNames
         var extracted = 0
         for (canonical, pattern) in patterns {
             if let value = source.firstMatch(pattern) { fields[canonical] = value; extracted += 1 }
         }
-        if key != nil, extracted != patterns.count { throw ComciError.malformedResponse }
+        let legacyClient = source.contains("function EE1r(") && source.contains("function L7Au(")
+        if key != nil, extracted != patterns.count, !legacyClient { throw ComciError.malformedResponse }
         return ComciEndpoint(route: route, searchPrefix: searchPrefix, dataPrefix: dataPrefix,
                              encryptionKey: key, fieldNames: fields.isEmpty ? nil : fields,
-                             responseFormat: format, encryptedSearch: searchIsEncrypted, protocolConfig: config)
+                             responseFormat: format, encryptedSearch: searchIsEncrypted,
+                             requestToken: requestToken, protocolConfig: config)
     }
 
     /// enc1(16진수), enc2·enc5(Base64): HMAC 검증 후 AES-CBC/PKCS7로 복호화한다.
@@ -209,7 +220,15 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
             if let direct = source.firstMatch(pattern) { return direct }
         }
         let regex = try NSRegularExpression(pattern: rules.splitKeyPattern)
-        guard let match = regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+        var expressionPattern = rules.splitKeyPattern
+        var indexPattern = rules.keyIndexPattern
+        if regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)) == nil,
+           let fallback = rules.legacyKeyPattern {
+            expressionPattern = fallback
+            indexPattern = rules.legacyKeyIndexPattern ?? #"a\[(\d+)\]"#
+        }
+        let keyRegex = try NSRegularExpression(pattern: expressionPattern)
+        guard let match = keyRegex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
               match.numberOfRanges >= 3,
               let expressionRange = Range(match.range(at: 1), in: source),
               let arrayRange = Range(match.range(at: 2), in: source) else { return nil }
@@ -219,7 +238,7 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
               let fragments = try JSONSerialization.jsonObject(with: bytes) as? [String] else {
             throw ComciError.malformedResponse
         }
-        let indices = try NSRegularExpression(pattern: rules.keyIndexPattern)
+        let indices = try NSRegularExpression(pattern: indexPattern)
         var key = ""
         for match in indices.matches(in: expression, range: NSRange(expression.startIndex..., in: expression)) {
             guard let range = Range(match.range(at: 1), in: expression), let index = Int(expression[range]),

@@ -19,6 +19,10 @@ nonisolated struct ComciProtocolConfig: Codable, Equatable, Sendable {
         var splitKeyPattern: String
         var keyIndexPattern: String
         var fieldPatterns: [String: String]
+        var legacyKeyPattern: String?
+        var legacyKeyIndexPattern: String?
+        var requestTokenPattern: String?
+        var fallbackPatterns: [String: String]?
     }
     struct Endpoint: Codable, Equatable, Sendable {
         var route: String
@@ -126,6 +130,9 @@ nonisolated struct ComciProtocolConfig: Codable, Equatable, Sendable {
         try require(requiredFields.isSubset(of: Set(discovery.fieldPatterns.keys)))
         var patterns = discovery.patterns.values.flatMap { $0 } + Array(discovery.fieldPatterns.values)
         patterns += [discovery.wrapperPattern, discovery.encodedSearchPattern, discovery.splitKeyPattern, discovery.keyIndexPattern]
+        patterns += [discovery.legacyKeyPattern, discovery.legacyKeyIndexPattern].compactMap { $0 }
+        patterns += [discovery.requestTokenPattern].compactMap { $0 }
+        patterns += Array(discovery.fallbackPatterns?.values ?? Dictionary<String, String>().values)
         try require(patterns.count <= 60)
         for pattern in patterns {
             try require(!pattern.isEmpty && pattern.count <= 2048)
@@ -138,6 +145,10 @@ nonisolated struct ComciProtocolConfig: Codable, Equatable, Sendable {
         try captures(discovery.wrapperPattern, 2)
         try captures(discovery.splitKeyPattern, 2)
         try captures(discovery.keyIndexPattern, 1)
+        if let pattern = discovery.legacyKeyPattern { try captures(pattern, 2) }
+        if let pattern = discovery.legacyKeyIndexPattern { try captures(pattern, 1) }
+        if let pattern = discovery.requestTokenPattern { try captures(pattern, 1) }
+        for pattern in discovery.fallbackPatterns?.values ?? Dictionary<String, String>().values { try captures(pattern, 1) }
         for pattern in discovery.patterns.values.flatMap({ $0 }) + Array(discovery.fieldPatterns.values) { try captures(pattern, 1) }
         for name in ["route", "searchPrefix", "dataPrefix", "key", "format"] {
             try require(!(discovery.patterns[name] ?? []).isEmpty)

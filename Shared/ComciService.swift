@@ -21,7 +21,7 @@ nonisolated enum ComciService {
 
         return try await withEndpoint { endpoint in
             guard let url = endpoint.searchURL(query: query) else { throw ComciError.malformedResponse }
-            let data = try await fetch(url)
+            let data = try await fetch(url, requestToken: endpoint.requestToken)
             guard let root = try JSONSerialization.jsonObject(with: sanitizedJSON(try endpoint.decodedResponse(data))) as? [String: Any],
                   let rows = root[endpoint.config.school.root] as? [Any] else { throw ComciError.malformedResponse }
             return rows.compactMap { School(searchRow: $0, fields: endpoint.config.school) }
@@ -75,7 +75,7 @@ nonisolated enum ComciService {
         do {
             return try await withEndpoint { endpoint in
                 guard let url = endpoint.timetableURL(schoolCode: school, week: week.r) else { throw ComciError.malformedResponse }
-                let clean = try endpoint.documentData(await fetch(url))
+                let clean = try endpoint.documentData(await fetch(url, requestToken: endpoint.requestToken))
                 let document = try ComciDocument(data: clean)
                 guard !document.grades.isEmpty else { throw ComciError.malformedResponse }
                 store(clean, school: school, week: week)
@@ -100,14 +100,20 @@ nonisolated enum ComciService {
         return bytes
     }
 
-    private static func fetch(_ url: URL) async throws -> Data {
+    private static func fetch(_ url: URL, requestToken: String? = nil) async throws -> Data {
         var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = url.query?.data(using: .utf8)
+        request.setValue("text/plain; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(requestToken ?? "", forHTTPHeaderField: "X-Hour-Token")
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.query = nil
+        if let cleanURL = components?.url { request.url = cleanURL }
         request.timeoutInterval = 15
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw ComciError.malformedResponse
-        }
+        guard let http = response as? HTTPURLResponse else { throw ComciError.malformedResponse }
+        guard (200..<300).contains(http.statusCode) else { throw ComciError.httpStatus(http.statusCode) }
         return data
     }
 
@@ -135,20 +141,8 @@ nonisolated enum ComciService {
 
     private static func endpoint(config: ComciProtocolConfig, forceRefresh: Bool) async throws -> ComciEndpoint {
         if !config.discovery.enabled { return config.fixedEndpoint() }
-        let defaults = AppSettings.defaults
-        let key = "configuredComciEndpointV1"
-        if !forceRefresh, let stored = defaults.data(forKey: key),
-           let decoded = try? JSONDecoder().decode(ComciEndpoint.self, from: stored),
-           decoded.protocolConfig?.cacheID == config.cacheID,
-           Date().timeIntervalSince(defaults.object(forKey: key + "CheckedAt") as? Date ?? .distantPast) < endpointLifetime {
-            return decoded
-        }
-        let discovered = try await ComciEndpoint.discover(config: config)
-        if let encoded = try? JSONEncoder().encode(discovered) {
-            defaults.set(encoded, forKey: key)
-            defaults.set(Date(), forKey: key + "CheckedAt")
-        }
-        return discovered
+        // 요청 토큰은 HTML을 다시 받을 때마다 달라질 수 있으므로 디스크에 캐시하지 않는다.
+        return try await ComciEndpoint.discover(config: config)
     }
 
     // MARK: - 디스크 캐시

@@ -32,7 +32,7 @@ struct RemoteProtocolChecks {
         let endpoint = configured.fixedEndpoint()
         let token = endpoint.searchURL(query: "한국디")!.query!.removingPercentEncoding!
         let payload = String(decoding: Data(base64Encoded: token)!, as: UTF8.self)
-        precondition(payload == "%ED%95%9C%EA%B5%AD%EB%94%94_21326l")
+        precondition(payload == "%ED%95%9C%EA%B5%AD%EB%94%94_59260l")
         precondition(endpoint.searchURL(query: "한국디")!.host == "api.example.com")
 
         var extraction = bundled

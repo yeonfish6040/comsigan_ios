@@ -209,20 +209,37 @@ actor ComciProtocolStore {
     private func cached(_ key: String) -> ComciProtocolConfig? {
         defaults.data(forKey: prefix + key).flatMap { try? ComciProtocolConfig.decode($0) }
     }
+    private func predatesBundled(_ config: ComciProtocolConfig) -> Bool {
+        func parts(_ revision: String) -> (String, Int)? {
+            guard let separator = revision.lastIndex(of: "."),
+                  let sequence = Int(revision[revision.index(after: separator)...]) else { return nil }
+            return (String(revision[..<separator]), sequence)
+        }
+        guard let candidate = parts(config.revision), let minimum = parts(ComciProtocolConfig.bundled.revision) else {
+            return false
+        }
+        return candidate.0 < minimum.0 || (candidate.0 == minimum.0 && candidate.1 < minimum.1)
+    }
     func candidates(forceRefresh: Bool = false, now: Date = Date()) async -> [ComciProtocolConfig] {
         let active = cached("active")
         let lastAttempt = defaults.object(forKey: prefix + "lastAttempt") as? Date ?? .distantPast
         let age = now.timeIntervalSince(lastAttempt)
         let interval = TimeInterval(active?.refreshSeconds ?? ComciProtocolConfig.bundled.refreshSeconds)
-        if age >= (forceRefresh ? 30 : interval) {
+        let refreshRequired = forceRefresh || age >= interval || active == nil || active.map(predatesBundled) == true
+        if refreshRequired {
             defaults.set(now, forKey: prefix + "lastAttempt")
             do {
                 let candidate = try ComciProtocolConfig.decode(await download())
                 defaults.set(candidate.encoded, forKey: prefix + "pending")
-            } catch { /* 오프라인·404·HTML·알 수 없는 스키마는 마지막 정상 설정을 유지한다. */ }
+                return [candidate]
+            } catch {
+                // GitHub fetch 실패 때는 미승인 pending 대신 마지막 정상 설정을 사용한다.
+                defaults.removeObject(forKey: prefix + "pending")
+                return [active ?? ComciProtocolConfig.bundled]
+            }
         }
-        var seen = Set<String>()
-        return [cached("pending"), cached("active"), ComciProtocolConfig.bundled].compactMap { $0 }.filter { seen.insert($0.cacheID).inserted }
+        if let pending = cached("pending") { return [pending] }
+        return [active ?? ComciProtocolConfig.bundled]
     }
     func markWorking(_ config: ComciProtocolConfig) {
         defaults.set(config.encoded, forKey: prefix + "active")

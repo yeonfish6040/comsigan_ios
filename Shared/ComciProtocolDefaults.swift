@@ -4,7 +4,7 @@ nonisolated enum ComciProtocolDefaults {
     static let json = #"""
 {
   "schemaVersion": 1,
-  "revision": "2026-11-30.2",
+  "revision": "2026-11-30.3",
   "baseURL": "http://comci.net:4082",
   "refreshSeconds": 900,
   "discovery": {

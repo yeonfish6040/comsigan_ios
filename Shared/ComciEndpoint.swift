@@ -45,8 +45,8 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
     }
 
     private func apiURL(token: String) -> URL? {
-        let prefix = config.discovery.enabled ? config.discovery.path : ""
-        return URL(string: "\(config.baseURL)\(prefix)/\(route)?\(token)")
+        // `./826846` on /st resolves against the host root.
+        return URL(string: "\(config.baseURL)/\(route)?\(token)")
     }
 
     private func variables(query: String = "", school: Int = 0, week: Int = 1) -> [String: String] {
@@ -284,12 +284,28 @@ nonisolated struct School: Codable, Sendable, Hashable, Identifiable {
         guard let fields = searchRow as? [Any], !fields.isEmpty,
               [layout.markerIndex, layout.regionIndex, layout.nameIndex].allSatisfy({ fields.indices.contains($0) }),
               let marker = fields[layout.markerIndex] as? NSNumber,
-              let region = fields[layout.regionIndex] as? String, let name = fields[layout.nameIndex] as? String,
               marker.intValue >= 0 else { return nil }
+        guard let region = Self.decodedSearchText(fields[layout.regionIndex]),
+              let name = Self.decodedSearchText(fields[layout.nameIndex]) else { return nil }
         let (index, overflow) = (marker.intValue / layout.codeDivisor).addingReportingOverflow(layout.codeOffset)
         guard !overflow else { return nil }
-        guard fields.indices.contains(index), let code = fields[index] as? NSNumber, code.intValue > 0 else { return nil }
-        self.init(code: code.intValue, name: name, region: region)
+        guard fields.indices.contains(index), let code = Self.decodedSearchCode(fields[index]), code > 0 else { return nil }
+        self.init(code: code, name: name, region: region)
+    }
+
+    private static let searchTextKey = Array("cKGI|=O#UWQ9".utf8)
+
+    private static func decodedSearchText(_ value: Any) -> String? {
+        guard let encoded = value as? String,
+              let data = Data(base64Encoded: encoded), !searchTextKey.isEmpty else { return nil }
+        let decoded = Data(data.enumerated().map { $0.element ^ searchTextKey[$0.offset % searchTextKey.count] })
+        return String(data: decoded, encoding: .eucKR)
+    }
+
+    private static func decodedSearchCode(_ value: Any) -> Int? {
+        if let number = value as? NSNumber { return number.intValue }
+        guard let text = decodedSearchText(value) else { return nil }
+        return Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     init(code: Int, name: String, region: String) {

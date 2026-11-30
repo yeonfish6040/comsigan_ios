@@ -199,6 +199,9 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
         guard let source = try JSONSerialization.jsonObject(with: clean) as? [String: Any] else {
             throw ComciError.malformedResponse
         }
+        if source["GYM862"] != nil {
+            return try JSONSerialization.data(withJSONObject: source)
+        }
         var root = source
         for (canonical, remote) in fieldNames ?? [:] {
             guard let value = source[remote] else {

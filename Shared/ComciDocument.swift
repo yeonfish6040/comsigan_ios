@@ -14,10 +14,23 @@ nonisolated struct ComciDocument {
         var bytes = data
         bytes.removeAll { $0 == 0 } // 응답에 섞여 있는 NUL 제거
         guard let object = try? JSONSerialization.jsonObject(with: bytes),
-              let dictionary = object as? [String: Any] else {
+              let payload = object as? [String: Any] else {
             throw ComciError.malformedResponse
         }
-        root = dictionary
+        if payload["GYM862"] != nil {
+            var normalized = payload
+            normalized["자료147"] = payload["GYM862"]
+            normalized["자료481"] = payload["PJR264"]
+            normalized["자료446"] = Self.decodeObfuscatedStrings(payload["MUR679"])
+            normalized["자료492"] = Self.decodeObfuscatedStrings(payload["XIR243"])
+            normalized["자료245"] = Self.decodeObfuscatedStrings(payload["KUT226"])
+            normalized["자료244"] = Self.decodeObfuscatedString(payload["LNA496"])
+            normalized["시작일"] = Self.decodeObfuscatedString(payload["XRR570"])
+            normalized["일자자료"] = Self.decodeObfuscatedStrings(payload["ZWD816"])
+            root = normalized
+        } else {
+            root = payload
+        }
     }
 
     // MARK: - 학교 정보
@@ -256,6 +269,24 @@ nonisolated struct ComciDocument {
             || (raw.count == 2 && Array(raw)[1] == "*")
         guard !keepAsIs, let range = raw.range(of: "*") else { return raw }
         return raw.replacingCharacters(in: range, with: "")
+    }
+
+    private static let obfuscationKey = Array("cKGI|=O#UWQ9".utf8)
+
+    private static func decodeObfuscatedString(_ value: Any?) -> Any? {
+        guard let encoded = value as? String,
+              let bytes = Data(base64Encoded: encoded), bytes.base64EncodedString() == encoded,
+              !obfuscationKey.isEmpty else { return value }
+        let decoded = Data(bytes.enumerated().map { $0.element ^ obfuscationKey[$0.offset % obfuscationKey.count] })
+        return String(data: decoded, encoding: .eucKR) ?? value
+    }
+
+    private static func decodeObfuscatedStrings(_ value: Any?) -> Any? {
+        guard let values = value as? [Any] else { return decodeObfuscatedString(value) }
+        return values.map { item in
+            if let nested = item as? [Any] { return decodeObfuscatedStrings(nested) ?? nested }
+            return decodeObfuscatedString(item) ?? item
+        }
     }
 
     private static func groupLetter(_ group: Int) -> String {

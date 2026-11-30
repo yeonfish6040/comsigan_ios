@@ -4,7 +4,7 @@ nonisolated enum ComciProtocolDefaults {
     static let json = #"""
 {
   "schemaVersion": 1,
-  "revision": "2026-11-30.3",
+  "revision": "2026-12-01.5",
   "baseURL": "http://comci.net:4082",
   "refreshSeconds": 900,
   "discovery": {
@@ -28,7 +28,7 @@ nonisolated enum ComciProtocolDefaults {
         "var\\s+key\\s*=\\s*CryptoJS\\.enc\\.Hex\\.parse\\(['\"]([0-9a-f]{64})['\"]\\)"
       ],
       "format": [
-        "['\"]_(enc\\d+)['\"]"
+        "['\"]_([A-Za-z0-9]+)['\"]"
       ]
     },
     "encodedSearchPattern": "btoa\\(['\"]\\d+l['\"]\\s*\\+\\s*encodeURIComponent\\(",
@@ -37,10 +37,12 @@ nonisolated enum ComciProtocolDefaults {
     "legacyKeyPattern": "return\\s+((?:a\\[\\d+\\]\\s*\\+\\s*)*a\\[\\d+\\])\\s*;?\\s*\\}\\)\\(\\s*(\\[[^]]+\\])",
     "legacyKeyIndexPattern": "a\\[(\\d+)\\]",
     "requestTokenPattern": "__HourRequestToken\\s*=\\s*['\\\"]([^'\\\"]*)['\\\"]",
+    "stringKeyPattern": "String\\.fromCharCode\\(([^)]*)\\)",
+    "schoolCodePattern": "var\\s+k\\s*=\\s*(\\d+)\\s*;\\s*var\\s+r\\s*=\\s*Math\\.floor\\(data\\[i\\]\\[0\\]\\/k\\)\\s*\\+\\s*(\\d+)",
     "fallbackPatterns": {
       "route": "url\\s*:\\s*['\\\"]\\./(\\d+)['\\\"]",
       "searchPrefix": "var\\s+s7\\s*=\\s*['\\\"](\\d+l)['\\\"]",
-      "dataPrefix": "UJ0g\\s*\\(\\s*['\\\"](\\d+_)['\\\"]"
+      "dataPrefix": "(?:F5MX|UJ0g)\\s*\\(\\s*['\\\"](\\d+_)['\\\"]"
     },
     "fieldPatterns": {
       "자료481": "원자료\\s*=\\s*Q자료\\(자료\\.(자료\\d+)\\[",
@@ -52,19 +54,21 @@ nonisolated enum ComciProtocolDefaults {
     }
   },
   "endpoint": {
-    "route": "952563",
-    "searchPrefix": "21326l",
-    "dataPrefix": "10893_",
+    "route": "963850",
+    "searchPrefix": "59260l",
+    "dataPrefix": "25711_",
     "encryptionKey": "08061397ca3616e62f72c905b1ca6a0dda0584b7e357507831f0175668e165bd",
-    "responseFormat": "enc5",
+    "responseFormat": "7009",
     "encryptedSearch": true,
     "fieldNames": {
-      "자료481": "자료199",
-      "자료147": "자료112",
-      "자료245": "자료145",
-      "자료446": "자료102",
-      "자료492": "자료142",
-      "자료244": "자료162"
+      "자료481": "PEH798",
+      "자료147": "DLD690",
+      "자료245": "XCW892",
+      "자료446": "LMS184",
+      "자료492": "DUB709",
+      "자료244": "KRJ320",
+      "시작일": "QLJ733",
+      "일자자료": "LWW832"
     }
   },
   "requests": {
@@ -114,7 +118,7 @@ nonisolated enum ComciProtocolDefaults {
     "nameIndex": 2,
     "regionIndex": 1,
     "markerIndex": 0,
-    "codeDivisor": 8383,
+    "codeDivisor": 4984,
     "codeOffset": 2
   }
 }

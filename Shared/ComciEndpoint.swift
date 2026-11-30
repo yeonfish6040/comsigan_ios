@@ -24,6 +24,9 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
     var responseFormat: String? = nil
     var encryptedSearch: Bool? = nil
     var requestToken: String? = nil
+    var searchObfuscationKey: String? = nil
+    var schoolCodeDivisor: Int? = nil
+    var schoolCodeOffset: Int? = nil
 
     static let host = "http://comci.net:4082"
     var protocolConfig: ComciProtocolConfig? = nil
@@ -117,6 +120,7 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
                 if let value = source.firstMatch(pattern) { return value }
             }
             if let pattern = rules.fallbackPatterns?[name], let value = source.firstMatch(pattern) { return value }
+            if name == "dataPrefix" { return config.endpoint.dataPrefix }
             if name == "format", source.contains("_3548") { return "3548" }
             return nil
         }
@@ -128,18 +132,48 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
         let searchIsEncrypted = source.range(of: rules.encodedSearchPattern, options: .regularExpression) != nil
             || source.contains("encodeURIComponent(sc)")
         let requestToken = rules.requestTokenPattern.flatMap { source.firstMatch($0) }
+        let searchObfuscationKey: String? = rules.stringKeyPattern.flatMap { pattern in
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+            let range = NSRange(source.startIndex..., in: source)
+            for match in regex.matches(in: source, range: range) {
+                guard let capture = Range(match.range(at: 1), in: source) else { continue }
+                let codes = source[capture].split(separator: ",").compactMap {
+                    Int($0.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                guard codes.count == 12, codes.allSatisfy({ (0...255).contains($0) }) else { continue }
+                let scalars = codes.compactMap(UnicodeScalar.init)
+                guard scalars.count == codes.count else { continue }
+                return String(String.UnicodeScalarView(scalars))
+            }
+            return nil
+        }
+        var schoolCodeDivisor: Int?
+        var schoolCodeOffset: Int?
+        if let pattern = rules.schoolCodePattern,
+           let regex = try? NSRegularExpression(pattern: pattern),
+           let match = regex.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+           let divisorRange = Range(match.range(at: 1), in: source),
+           let offsetRange = Range(match.range(at: 2), in: source),
+           let divisor = Int(source[divisorRange]), let offset = Int(source[offsetRange]),
+           (1...1_000_000).contains(divisor), (0...100).contains(offset) {
+            schoolCodeDivisor = divisor
+            schoolCodeOffset = offset
+        }
         let patterns = rules.fieldPatterns
         var fields = config.endpoint.fieldNames
         var extracted = 0
         for (canonical, pattern) in patterns {
             if let value = source.firstMatch(pattern) { fields[canonical] = value; extracted += 1 }
         }
-        let legacyClient = source.contains("function EE1r(") && source.contains("function L7Au(")
+        let legacyClient = (source.contains("function EE1r(") && source.contains("function L7Au("))
+            || (source.contains("X-Hour-Token") && source.contains("CryptoJS.AES.decrypt"))
         if key != nil, extracted != patterns.count, !legacyClient { throw ComciError.malformedResponse }
         return ComciEndpoint(route: route, searchPrefix: searchPrefix, dataPrefix: dataPrefix,
                              encryptionKey: key, fieldNames: fields.isEmpty ? nil : fields,
                              responseFormat: format, encryptedSearch: searchIsEncrypted,
-                             requestToken: requestToken, protocolConfig: config)
+                             requestToken: requestToken, searchObfuscationKey: searchObfuscationKey,
+                             schoolCodeDivisor: schoolCodeDivisor, schoolCodeOffset: schoolCodeOffset,
+                             protocolConfig: config)
     }
 
     /// enc1(16진수), enc2·enc5(Base64): HMAC 검증 후 AES-CBC/PKCS7로 복호화한다.
@@ -199,16 +233,28 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
         guard let source = try JSONSerialization.jsonObject(with: clean) as? [String: Any] else {
             throw ComciError.malformedResponse
         }
-        if source["GYM862"] != nil {
-            return try JSONSerialization.data(withJSONObject: source)
-        }
         var root = source
-        for (canonical, remote) in fieldNames ?? [:] {
+        var mappedFields = fieldNames ?? [:]
+        if source["GYM862"] != nil {
+            mappedFields = [
+                "자료147": "GYM862", "자료481": "PJR264", "자료446": "MUR679",
+                "자료492": "XIR243", "자료245": "KUT226", "자료244": "LNA496",
+                "시작일": "XRR570", "일자자료": "ZWD816"
+            ]
+        }
+        for (canonical, remote) in mappedFields {
             guard let value = source[remote] else {
-                if canonical == "자료245" { continue }
+                if source[canonical] != nil || !["자료147", "자료481", "자료446", "자료492"].contains(canonical) { continue }
                 throw ComciError.malformedResponse
             }
-            root[canonical] = value
+            if ["자료446", "자료492", "자료245", "자료244", "시작일", "일자자료", "학교명"].contains(canonical) {
+                root[canonical] = Self.decodeLegacyStrings(value, key: searchObfuscationKey) ?? value
+            } else {
+                root[canonical] = value
+            }
+        }
+        if let schoolName = source["학교명"] {
+            root["학교명"] = Self.decodeLegacyString(schoolName, key: searchObfuscationKey) ?? schoolName
         }
         guard root["자료147"] is [Any], root["자료481"] is [Any],
               root["자료446"] is [Any], root["자료492"] is [Any] else {
@@ -262,6 +308,24 @@ nonisolated struct ComciEndpoint: Codable, Sendable, Equatable {
         }
         return bytes
     }
+
+    private static func decodeLegacyStrings(_ value: Any?, key: String?) -> Any? {
+        guard let value else { return nil }
+        if let array = value as? [Any] {
+            return array.map { decodeLegacyStrings($0, key: key) ?? $0 }
+        }
+        return decodeLegacyString(value, key: key)
+    }
+
+    private static func decodeLegacyString(_ value: Any?, key: String?) -> Any? {
+        guard let text = value as? String, let encoded = Data(base64Encoded: text),
+              encoded.base64EncodedString() == text else { return value }
+        let fallback = "cKGI|=O#UWQ9"
+        let keyBytes = Array((key ?? fallback).utf8)
+        guard !keyBytes.isEmpty else { return value }
+        let decoded = Data(encoded.enumerated().map { $0.element ^ keyBytes[$0.offset % keyBytes.count] })
+        return String(data: decoded, encoding: .eucKR) ?? value
+    }
 }
 
 /// 열람할 주차. 요청 끝자리 `r`이 이 값이고, 고를 수 있는 주차 목록은
@@ -283,31 +347,37 @@ nonisolated struct School: Codable, Sendable, Hashable, Identifiable {
     var region: String
 
     /// 검색 응답은 첫 값에 따라 실제 학교 코드가 놓이는 열이 달라진다.
-    init?(searchRow: Any, fields layout: ComciProtocolConfig.SchoolFields = ComciProtocolConfig.bundled.school) {
+    init?(
+        searchRow: Any,
+        fields layout: ComciProtocolConfig.SchoolFields = ComciProtocolConfig.bundled.school,
+        obfuscationKey: String? = nil
+    ) {
         guard let fields = searchRow as? [Any], !fields.isEmpty,
               [layout.markerIndex, layout.regionIndex, layout.nameIndex].allSatisfy({ fields.indices.contains($0) }),
               let marker = fields[layout.markerIndex] as? NSNumber,
               marker.intValue >= 0 else { return nil }
-        guard let region = Self.decodedSearchText(fields[layout.regionIndex]),
-              let name = Self.decodedSearchText(fields[layout.nameIndex]) else { return nil }
+        guard let region = Self.decodedSearchText(fields[layout.regionIndex], key: obfuscationKey),
+              let name = Self.decodedSearchText(fields[layout.nameIndex], key: obfuscationKey) else { return nil }
         let (index, overflow) = (marker.intValue / layout.codeDivisor).addingReportingOverflow(layout.codeOffset)
         guard !overflow else { return nil }
-        guard fields.indices.contains(index), let code = Self.decodedSearchCode(fields[index]), code > 0 else { return nil }
+        guard fields.indices.contains(index), let code = Self.decodedSearchCode(fields[index], key: obfuscationKey), code > 0 else { return nil }
         self.init(code: code, name: name, region: region)
     }
 
     private static let searchTextKey = Array("cKGI|=O#UWQ9".utf8)
 
-    private static func decodedSearchText(_ value: Any) -> String? {
-        guard let encoded = value as? String,
-              let data = Data(base64Encoded: encoded), !searchTextKey.isEmpty else { return nil }
-        let decoded = Data(data.enumerated().map { $0.element ^ searchTextKey[$0.offset % searchTextKey.count] })
-        return String(data: decoded, encoding: .eucKR)
+    private static func decodedSearchText(_ value: Any, key overrideKey: String? = nil) -> String? {
+        guard let encoded = value as? String else { return nil }
+        guard let data = Data(base64Encoded: encoded), data.base64EncodedString() == encoded else { return encoded }
+        let key = Array((overrideKey ?? String(decoding: searchTextKey, as: UTF8.self)).utf8)
+        guard !key.isEmpty else { return encoded }
+        let decoded = Data(data.enumerated().map { $0.element ^ key[$0.offset % key.count] })
+        return String(data: decoded, encoding: .eucKR) ?? encoded
     }
 
-    private static func decodedSearchCode(_ value: Any) -> Int? {
+    private static func decodedSearchCode(_ value: Any, key: String?) -> Int? {
         if let number = value as? NSNumber { return number.intValue }
-        guard let text = decodedSearchText(value) else { return nil }
+        guard let text = decodedSearchText(value, key: key) else { return nil }
         return Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 

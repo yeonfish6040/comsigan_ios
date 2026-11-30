@@ -24,7 +24,17 @@ nonisolated enum ComciService {
             let data = try await fetch(url, requestToken: endpoint.requestToken)
             guard let root = try JSONSerialization.jsonObject(with: sanitizedJSON(try endpoint.decodedResponse(data))) as? [String: Any],
                   let rows = root[endpoint.config.school.root] as? [Any] else { throw ComciError.malformedResponse }
-            return rows.compactMap { School(searchRow: $0, fields: endpoint.config.school) }
+            let schools = rows.compactMap {
+                var layout = endpoint.config.school
+                layout.codeDivisor = endpoint.schoolCodeDivisor ?? layout.codeDivisor
+                layout.codeOffset = endpoint.schoolCodeOffset ?? layout.codeOffset
+                return School(searchRow: $0, fields: layout, obfuscationKey: endpoint.searchObfuscationKey)
+            }
+            // A server can return valid JSON under a stale protocol config while its
+            // row layout or string key has changed. Reject that candidate so the
+            // bundled, freshly discovered parser gets a chance to handle the rows.
+            if !rows.isEmpty && schools.isEmpty { throw ComciError.malformedResponse }
+            return schools
         }
     }
 

@@ -23,6 +23,8 @@ nonisolated struct ComciProtocolConfig: Codable, Equatable, Sendable {
         var legacyKeyIndexPattern: String?
         var requestTokenPattern: String?
         var fallbackPatterns: [String: String]?
+        var stringKeyPattern: String?
+        var schoolCodePattern: String?
     }
     struct Endpoint: Codable, Equatable, Sendable {
         var route: String
@@ -132,6 +134,8 @@ nonisolated struct ComciProtocolConfig: Codable, Equatable, Sendable {
         patterns += [discovery.wrapperPattern, discovery.encodedSearchPattern, discovery.splitKeyPattern, discovery.keyIndexPattern]
         patterns += [discovery.legacyKeyPattern, discovery.legacyKeyIndexPattern].compactMap { $0 }
         patterns += [discovery.requestTokenPattern].compactMap { $0 }
+        patterns += [discovery.stringKeyPattern].compactMap { $0 }
+        patterns += [discovery.schoolCodePattern].compactMap { $0 }
         patterns += Array(discovery.fallbackPatterns?.values ?? Dictionary<String, String>().values)
         try require(patterns.count <= 60)
         for pattern in patterns {
@@ -148,6 +152,8 @@ nonisolated struct ComciProtocolConfig: Codable, Equatable, Sendable {
         if let pattern = discovery.legacyKeyPattern { try captures(pattern, 2) }
         if let pattern = discovery.legacyKeyIndexPattern { try captures(pattern, 1) }
         if let pattern = discovery.requestTokenPattern { try captures(pattern, 1) }
+        if let pattern = discovery.stringKeyPattern { try captures(pattern, 1) }
+        if let pattern = discovery.schoolCodePattern { try captures(pattern, 2) }
         for pattern in discovery.fallbackPatterns?.values ?? Dictionary<String, String>().values { try captures(pattern, 1) }
         for pattern in discovery.patterns.values.flatMap({ $0 }) + Array(discovery.fieldPatterns.values) { try captures(pattern, 1) }
         for name in ["route", "searchPrefix", "dataPrefix", "key", "format"] {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": "2026-12-29.1",
+  "revision": "2026-12-30.1",
   "baseURL": "http://comci.net:4082",
   "refreshSeconds": 900,
   "discovery": {
@@ -54,22 +54,22 @@
     }
   },
   "endpoint": {
-    "route": "540041",
-    "searchPrefix": "27603l",
-    "dataPrefix": "16100_",
-    "encryptionKey": "110a2205c84220451de2f5483a45c304c662ceb70bd8e333088178f5a66f4d6d",
-    "responseFormat": "8729",
+    "route": "503097",
+    "searchPrefix": "14450l",
+    "dataPrefix": "25491_",
+    "encryptionKey": "6fdca4dea690bc89e768d5ece1f322ce349407ee8163a9f18e6ddd5c13eb1bc2",
+    "responseFormat": "2052",
     "encryptedSearch": true,
     "fieldNames": {
-      "자료481": "BRG445",
-      "자료147": "VNN519",
-      "자료245": "WAT229",
-      "자료446": "ODF607",
-      "자료492": "XIG783",
-      "자료244": "PJE267",
-      "시작일": "ZYX600",
-      "일자자료": "OXM258",
-      "일과시간": "ELQ754"
+      "자료481": "RUB491",
+      "자료147": "BUE324",
+      "자료245": "KBU682",
+      "자료446": "YXD449",
+      "자료492": "VIW137",
+      "자료244": "CRZ177",
+      "시작일": "PIH812",
+      "일자자료": "RES898",
+      "일과시간": "YJG645"
     }
   },
   "requests": {
@@ -119,7 +119,7 @@
     "nameIndex": 2,
     "regionIndex": 1,
     "markerIndex": 0,
-    "codeDivisor": 4035,
+    "codeDivisor": 1474,
     "codeOffset": 2
   }
 }
